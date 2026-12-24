@@ -2,9 +2,9 @@
  
 Sin login: se elige el usuario de una lista y cualquiera puede agregar personas nuevas.
 Solo se puede abrir desde la red de la casa.
-
+ 
 Guarda documentos en /mnt/disk/labresults/<usuario>/pdfs/  (cada carpeta dentro de labresults es una persona)
-
+ 
 Ejecutar:  python3 app.py   y abrir  http://IP-DEL-PI:8000
 Cada persona puede guardar su enlace:  http://IP-DEL-PI:8000/?u=mama
  
@@ -20,6 +20,7 @@ Nota: en disco cada PDF se guarda con un prefijo de fecha y hora (20261218-14460
 para no pisar archivos con el mismo nombre y saber cual se subio primero. En la pagina y al
 descargar se muestra el nombre limpio, sin ese prefijo.
 """
+import json
 import os
 import re
 import threading
@@ -114,6 +115,14 @@ HTML = """<!DOCTYPE html>
 </form>
 {% endif %}
 {% if excel %}<p>Último análisis ({{ excel }}): <a href="/excel/{{ usuario|urlencode }}">Descargar Excel</a></p>{% endif %}
+{% if avisos %}
+<h3>⚠ Avisos del último análisis</h3>
+{% for g in avisos %}
+<details {% if loop.index <= 2 %}open{% endif %}><summary><b>{{ g.titulo }}</b> ({{ g.detalle|length }})</summary>
+  <ul>{% for d in g.detalle %}<li><small>{{ d }}</small></li>{% endfor %}</ul>
+</details>
+{% endfor %}
+{% endif %}
 {% else %}
 <p>Todavía no hay personas. Agrega la primera arriba.</p>
 {% endif %}
@@ -171,6 +180,35 @@ def limpiar_nombre(texto: str) -> str:
     return texto
  
  
+def ruta_avisos(usuario: str) -> Path:
+    """Archivo donde se guardan los avisos del ultimo analisis: <persona>/excel/avisos.json."""
+    return LABS / usuario / "excel" / "avisos.json"
+ 
+ 
+def guardar_avisos(usuario: str, resultado: dict) -> None:
+    """Guarda los avisos del analisis (PDFs que fallaron, lineas sin leer...) para mostrarlos en la pagina.
+ 
+    Se guardan en disco para que sigan ahi al recargar la pagina. Si no hay avisos, borra el archivo.
+    """
+    ruta = ruta_avisos(usuario)
+    avisos = analizar_resultado.avisos_de(resultado)
+    for grupo in avisos:  # mostrar los nombres limpios, sin el prefijo de fecha y hora
+        grupo["detalle"] = [re.sub(r"\b\d{8}-\d{6}(?:-\d+)?_", "", d) for d in grupo["detalle"]]
+    if avisos:
+        ruta.parent.mkdir(parents=True, exist_ok=True)
+        ruta.write_text(json.dumps(avisos, ensure_ascii=False), encoding="utf-8")
+    else:
+        ruta.unlink(missing_ok=True)
+ 
+ 
+def leer_avisos(usuario: str) -> list:
+    """Lee los avisos guardados del ultimo analisis. Devuelve [] si no hay o el archivo esta danado."""
+    try:
+        return json.loads(ruta_avisos(usuario).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+ 
+ 
 @app.get("/")
 def inicio():
     """Pagina principal.
@@ -196,6 +234,7 @@ def inicio():
     return render_template_string(
         HTML, usuarios=usuarios, usuario=usuario, archivos=archivos, uso=uso, excel=excel,
         modo_prueba=modo_prueba, msg=request.args.get("msg"),
+        avisos=leer_avisos(usuario) if usuario else [],
     )
  
  
@@ -278,11 +317,12 @@ def analizar_resultados():
     try:
         # TODO: con todos los documentos puede tardar: correrlo en segundo plano y avisar cuando termine.
         r = analizar_resultado.analizar_usuario(LABS / usuario)
+        guardar_avisos(usuario, r)
         msg = f"Análisis listo: {r['analizados']} de {r['total']} documento(s)."
         if r["solo_primero"] and r["total"] > 1:
             msg += " (Modo prueba: solo el primero.)"
-        if r["sin_texto"]:
-            msg += f" Sin texto, ¿escaneados?: {len(r['sin_texto'])}."
+        if r["sin_texto"] or r["sin_fecha"]:
+            msg += f" No se pudieron analizar: {len(r['sin_texto']) + len(r['sin_fecha'])} (detalle abajo)."
     except ValueError as e:
         msg = str(e)
     except Exception:

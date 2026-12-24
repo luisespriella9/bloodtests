@@ -66,7 +66,7 @@ PARECIDO_MINIMO = 0.85
 NUMERO_REGEX = r"\d+(?:[.,]\d+)?"
  
 # Unidad: "mg/dL", "%", "10^3/uL", "(calc)" o "-" (sin unidad)
-UNIDAD_REGEX = r"(?:\d+\^\d+/\S+|[A-Za-zµμ%]\S*|\(calc\)|-)"
+UNIDAD_REGEX = r"(?:\d+\^\d+/\S+|[Xx]\s?[uµμ][lL](?=\s|$)|\d+[eE*]\d+/\S+|/\d+\s?[A-Za-z]+|[A-Za-zµμ%]\S*|\(calc\)|-)"
  
 # Un simbolo suelto opcional entre el valor y la unidad ((↓), *, ↑...). Se ignora: solo evita que
 # estorbe. No depende de ninguna marca en particular; el "fuera de rango" no se usa aqui.
@@ -74,8 +74,8 @@ SIMBOLO_SUELTO_REGEX = r"(?:\s*\(?[^\w\s()%/+]{1,3}\)?)?"
  
 # Inicio con nombre:  "NEUTRÓFILOS (%) 47.50 (↓) % 50 - 70"  /  "GLUCOSE 84 mg/dL"
 INICIO_CON_NOMBRE_REGEX = re.compile(
-    rf"^(?P<analito>(?:\d+\s+)?[A-Za-zÁ-ú][^:]*?)"  # nombre (sin dos puntos, puede empezar con "25 OH ...")
-    rf"\s+(?P<valor>{NUMERO_REGEX}){SIMBOLO_SUELTO_REGEX}"
+    rf"^(?P<analito>(?:\d+\s+|%\s*)?[A-Za-zÁ-ú][^:]*?)"  # nombre (sin dos puntos; puede empezar con "25 OH ..." o "% de ...")
+    rf"\s+(?P<op>[<>≤≥]=?)?\s*(?P<valor>{NUMERO_REGEX}){SIMBOLO_SUELTO_REGEX}"  # "<10.0" = menor que el limite de deteccion
     rf"\s+(?P<unidad>{UNIDAD_REGEX})(?:\s+(?P<resto>.*))?$"
 )
  
@@ -90,11 +90,14 @@ INTERVALO_REGEX = re.compile(rf"(?P<min>{NUMERO_REGEX})\s*(?:[-–—]|\ba\b|\bt
 # Límite: "< 200", "≥ 60", "Menor a 5.7", "Menos de 5", "less than 5", "More than 10", "Mayor a 3"
 LIMITE_REGEX = re.compile(
     rf"(?:(?P<op>[<>≤≥]=?)|"
-    rf"(?P<palabra>menor|mayor|menos|m[aá]s|less|greater|more|under|over)(?:\s+(?:a|que|de|than))?)"
+    rf"(?P<palabra>menor|mayor|menos|m[aá]s|hasta|less|greater|more|under|over|up\s+to)(?:\s+(?:a|que|de|than))?)"
     rf"\s*(?P<n>{NUMERO_REGEX})",
     re.I,
 )
-PALABRAS_MAXIMO = ("menor", "menos", "less", "under")  # "menor a 5.7" => ref_max = 5.7
+PALABRAS_MAXIMO = ("menor", "menos", "hasta", "less", "under", "up to")  # "menor a 5.7" => ref_max = 5.7
+ 
+# Relleno entre el nombre y el valor: "......", "______", ". . . ." (un punto suelto como en "S.G.O.T." no cuenta)
+RELLENO_REGEX = r"(?:[._]\s?){2,}"
  
 # Etiqueta que a veces precede al rango, sea cual sea la palabra: "Normal: 65-99", "Ref: 65-99"
 PREFIJO_REF_REGEX = re.compile(r"^[A-Za-zÁ-ú ]{1,20}:\s*")
@@ -103,9 +106,10 @@ PREFIJO_REF_REGEX = re.compile(r"^[A-Za-zÁ-ú ]{1,20}:\s*")
 # Palabras que cuentan como un resultado de texto (las más largas primero: "NO REACTOR" antes que "REACTOR")
 NEGACION_REGEX = r"(?:NON|NOT|NO)[\s\-\u2010-\u2015]*"  # "NON-REACTIVE", "Non Reactive", "NOT DETECTED", "NO REACTOR"
 TEXTOS_REGEX = (
-    rf"{NEGACION_REGEX}(?:REACTOR|REACTIVO|REACTIVE|DETECTED|DETECTADO|PRESENTE|PRESENT)|NO SE OBSERV[OÓ]|NO APLICA|"
+    rf"{NEGACION_REGEX}(?:REACTOR|REACTIVO|REACTIVE|DETECTED|DETECTADO|PRESENTE|PRESENT)|NO SE OBSERV(?:[OÓ]|AN)|NO APLICA|"
     r"NEGATIVO|NEGATIVE|POSITIVO|POSITIVE|REACTOR|REACTIVO|REACTIVE|DETECTED|"
-    r"ANORMAL|NORMAL|AUSENTE|PRESENTE|ABSENT|PRESENT|AMARILLO|CLARO|TURBIO|[ÁA]MBAR|TRAZAS|TRACE|\d\+"
+    r"ANORMAL|NORMAL|AUSENTE|PRESENTE|ABSENT|PRESENT|AMARILLO|CLARO|LIGERAMENTE TURBIO|TURBIO|[ÁA]MBAR|TRAZAS|TRACE|"
+    r"ESCAS[AO]S?|MODERAD[AO]S?|ABUNDANTES?|\d\+"
 )
  
 # Inicio de texto:  "HIV CUALITATIVA (1) NEGATIVO -"  /  "PROTEÍNA NEGATIVO - AUSENTE"
@@ -128,17 +132,20 @@ POSITIVOS = {"POSITIVO", "POSITIVE", "REACTOR", "REACTIVO", "REACTIVE", "DETECTE
 # Líneas que NO son resultados (encabezados, pies de página, datos del paciente). Se saltan.
 RUIDO_REGEX = re.compile(
     r"^(?:Nombre|Identificaci|M[eé]dico|Registro|Lic\.|Licda|Tecn[oó]logo|Este resultado|"
-    r"Patient|DOB|Printed|Received|Page|Phone|Fax|Provider|Ins:|ID:|MRN|\d+\s*/\s*\d+$)"
+    r"Patient|DOB|Printed|Received|P[aá]g(?:e|ina)?\b|Hoja|Phone|Fax|Provider|Ins:|ID:|MRN|\d+\s*/\s*\d+$)", re.I
 )
+ 
+# Unidades de edad/tiempo: "NIÑOS 4 a 6 AÑOS : < 269" es una banda de referencia por edad, no un resultado
+UNIDAD_DE_EDAD_REGEX = re.compile(r"(?:a[ñn]os?|meses|semanas?|d[ií]as?|years?|months?|weeks?|days?)\.?", re.I)
  
 # ------------------------------------------------------------------ patrones de fecha
 # UNA sola regex para fechas en cualquier idioma:
-#   2026-12-16  |  12/11/25  |  27/08/2023  |  Aug 27, 2023  |  27 de agosto de 2023
+#   2026-12-16  |  12/11/25  |  27/08/2023  |  Aug 27, 2023  |  27 de agosto de 2023  |  21-Nov-2014
 FECHA_REGEX = re.compile(
     r"(?P<y1>\d{4})-(?P<m1>\d{1,2})-(?P<d1>\d{1,2})"
     r"|(?P<a>\d{1,2})/(?P<b>\d{1,2})/(?P<y2>\d{4}|\d{2})\b"
     r"|(?P<mes3>[A-Za-zÁ-ú]{3,})\.?\s+(?P<d3>\d{1,2})(?:st|nd|rd|th)?,?\s+(?P<y3>\d{4})"
-    r"|(?P<d4>\d{1,2})\s+(?:de\s+)?(?P<mes4>[A-Za-zÁ-ú]{3,})\.?\s+(?:de\s+)?(?P<y4>\d{4})"
+    r"|(?P<d4>\d{1,2})[\s\-]+(?:de\s+)?(?P<mes4>[A-Za-zÁ-ú]{3,})\.?[\s\-]+(?:de\s+)?(?P<y4>\d{4})"
 )
 # Hora: "07:52", "3:05am", "4:17pm"
 HORA_REGEX = re.compile(r"(\d{1,2}):(\d{2})\s*([ap]m)?", re.I)
@@ -153,8 +160,9 @@ UNIDADES_EQUIVALENTES = {
     "x10e3/ul": "10^3/ul", "10*3/ul": "10^3/ul", "10^3/mm3": "10^3/ul", "x10^3/mm3": "10^3/ul",
     "million/ul": "10^6/ul", "m/ul": "10^6/ul", "x10^6/ul": "10^6/ul", "10e6/ul": "10^6/ul",
     "x10e6/ul": "10^6/ul", "10*6/ul": "10^6/ul", "10^6/mm3": "10^6/ul",
-    "miu/l": "uiu/ml", "mu/l": "uiu/ml",
-    "iu/l": "u/l",
+    "miu/l": "uiu/ml", "mu/l": "uiu/ml", "mui/l": "uiu/ml", "mui/ml": "miu/ml",
+    "millones/mm3": "10^6/ul", "mil/mm3": "10^3/ul",
+    "iu/l": "u/l", "ui/l": "u/l", "xul": "cells/ul", "millones": "10^6/ul",
     "ug/l": "ng/ml",
     "mm/hr": "mm/h",
 }
@@ -169,8 +177,12 @@ def leer_lineas(ruta: Path):
  
  
 # ================================================================== 2. fecha de la muestra
-def fecha_de(m):
-    """Convierte un match de FECHA_REGEX en datetime.date (o None si no es una fecha valida)."""
+def fecha_de(m, dia_primero=False):
+    """Convierte un match de FECHA_REGEX en datetime.date (o None si no es una fecha valida).
+ 
+    En fechas numericas ambiguas (01/04/2014) se usa dia/mes si dia_primero es True, y mes/dia si no.
+    Si un numero pasa de 12 no hay duda: 27/08/2023 es dia/mes y 08/27/2023 es mes/dia.
+    """
     d = m.groupdict()
     try:
         if d["y1"]:
@@ -179,14 +191,30 @@ def fecha_de(m):
             a, b, anio = int(d["a"]), int(d["b"]), int(d["y2"])
             if anio < 100:
                 anio += 2000 if anio < 70 else 1900
-            # 27/08/2023 es dia/mes (el 27 no puede ser mes); 12/11/25 es ambiguo y se asume mes/dia
-            return date(anio, b, a) if a > 12 else date(anio, a, b)
+            if a > 12 or (b <= 12 and dia_primero):
+                return date(anio, b, a)  # dia/mes
+            return date(anio, a, b)      # mes/dia
         mes = MESES.get((d["mes3"] or d["mes4"]).lower()[:3])
         if mes:
             return date(int(d["y3"] or d["y4"]), mes, int(d["d3"] or d["d4"]))
     except ValueError:
         pass
     return None
+ 
+ 
+def votos_formato_fecha(lineas):
+    """Cuenta las fechas numericas SIN duda del documento: devuelve (votos_dia_mes, votos_mes_dia).
+ 
+    15/11/2012 solo puede ser dia/mes; 08/27/2023 solo puede ser mes/dia. Las ambiguas no votan.
+    """
+    dia_mes = mes_dia = 0
+    for linea in lineas:
+        for m in FECHA_REGEX.finditer(linea):
+            if m["a"]:
+                a, b = int(m["a"]), int(m["b"])
+                dia_mes += a > 12 and b <= 12
+                mes_dia += b > 12 and a <= 12
+    return dia_mes, mes_dia
  
  
 def hora_de(m):
@@ -197,27 +225,44 @@ def hora_de(m):
     return time(horas % 24, minutos)
  
  
-def buscar_fecha(lineas):
+def buscar_fecha(lineas, dia_primero=None):
     """Fecha de la muestra (datetime.date) sin depender de palabras del documento, o None.
+ 
+    dia_primero: True si las fechas ambiguas (01/04/2014) son dia/mes. Si es None se deduce de las
+    fechas sin duda del propio documento (y si no hay ninguna, se asume mes/dia).
  
     Las fechas de muestra, recepcion e impresion llevan HORA; la fecha de nacimiento no.
     Entre las fechas con hora, la mas temprana es la de la muestra (se toma antes de imprimir).
+    Si el documento no tiene horas, se usa la fecha que mas se repite.
     """
+    if dia_primero is None:
+        dia_mes, mes_dia = votos_formato_fecha(lineas)
+        dia_primero = dia_mes > mes_dia
     con_hora = []
     for linea in lineas:
         h = HORA_REGEX.search(linea)
         if not h:
             continue
         for m in FECHA_REGEX.finditer(linea):
-            f = fecha_de(m)
+            f = fecha_de(m, dia_primero)
             if f:
                 con_hora.append(datetime.combine(f, hora_de(h)))
-    return min(con_hora).date() if con_hora else None
+    if con_hora:
+        return min(con_hora).date()
+ 
+    # Documentos sin horas: la fecha que mas se repite (admision, reporte...); si empatan, la mas antigua
+    todas = [f for linea in lineas for m in FECHA_REGEX.finditer(linea) if (f := fecha_de(m, dia_primero))]
+    if not todas:
+        return None
+    veces = {f: todas.count(f) for f in set(todas)}
+    return min(veces, key=lambda f: (-veces[f], f))
  
  
 # ================================================================== 3. resultados del PDF
 def a_numero(texto):
-    """'8,68' o '8.68' -> 8.68"""
+    """'8,68' o '8.68' -> 8.68;  '5,700' (miles con coma) -> 5700."""
+    if re.fullmatch(r"[1-9]\d{0,2}(?:,\d{3})+", texto):
+        return float(texto.replace(",", ""))
     return float(texto.replace(",", "."))
  
  
@@ -238,12 +283,16 @@ def clasificar_texto(texto):
     return None
  
  
-def leer_referencia(texto):
+def leer_referencia(texto, entre_parentesis=False):
     """Lee un rango al inicio del texto y devuelve (minimo, maximo); None donde no hay limite.
  
     '65-99' -> (65, 99)   |   '≥ 60' -> (60, None)   |   'Menor a 5.7' -> (None, 5.7)
+    entre_parentesis=True: el rango viene como lo imprimen algunos laboratorios, '( Hasta.......150 )'
+    o '( 12.5-14.8 )' (se quitan el parentesis y los puntos de relleno).
     """
     texto = re.sub(r"^\(calc\)\s*", "", texto.strip())  # "2.4 g/dL (calc)" deja "(calc)" antes del rango
+    if entre_parentesis:
+        texto = re.sub(RELLENO_REGEX, " ", texto).lstrip("( ")
     texto = PREFIJO_REF_REGEX.sub("", texto)
     m = INTERVALO_REGEX.match(texto)
     if m:
@@ -317,11 +366,21 @@ def fila_de_texto(bloque):
  
  
 def fila_numerica(bloque):
-    """Convierte un bloque de resultado numerico en un dict con valor, unidad y rango."""
+    """Convierte un bloque de resultado numerico en un dict con valor, unidad y rango.
+ 
+    "op" guarda el signo cuando el resultado no es un numero exacto: '<10.0' (bajo el limite de deteccion)
+    o 'MAYOR DE 20.0' (sobre el limite de medicion).
+    """
     m, lineas = bloque["inicio"], bloque["lineas"]
     siguiente = lineas[0] if lineas else ""
-    ref_min, ref_max = leer_referencia(f'{m["resto"] or ""} {siguiente}')
-    return {"analito": nombre_del_bloque(bloque), "valor": a_numero(m["valor"]), "valor_texto": None,
+    ref_min, ref_max = leer_referencia(f'{m["resto"] or ""} {siguiente}', entre_parentesis=True)
+    nombre = nombre_del_bloque(bloque)
+    op = m.groupdict().get("op")
+    palabra = re.search(r"\s+(mayor|menor|m[aá]s|menos)\s+de$", nombre, flags=re.I)  # "Acido Folico MAYOR DE 20.0"
+    if palabra:
+        nombre = nombre[: palabra.start()]
+        op = ">" if palabra[1].lower() in ("mayor", "más", "mas") else "<"
+    return {"analito": nombre, "valor": a_numero(m["valor"]), "valor_texto": None, "op": op,
             "resultado": None, "unidad": None if m["unidad"] in ("-", "(calc)") else m["unidad"],
             "ref_min": ref_min, "ref_max": ref_max}
  
@@ -346,13 +405,42 @@ def lineas_sin_leer(bloque, fila):
     if bloque["tipo"] != "numero":
         return []
     lineas = bloque["lineas"]
-    if leer_referencia(bloque["inicio"]["resto"] or "") != (None, None):
+    if leer_referencia(bloque["inicio"]["resto"] or "", entre_parentesis=True) != (None, None):
         candidatas = lineas  # el rango venia en la misma linea: ninguna linea siguiente se uso
     elif fila["ref_min"] is not None or fila["ref_max"] is not None:
         candidatas = lineas[1:]  # el rango salio de la primera linea siguiente
     else:  # sin rango: solo importa si la primera linea siguiente parece un rango que no se pudo leer
         candidatas = [l for l in lineas[:1] if INTERVALO_REGEX.search(l) or LIMITE_REGEX.search(l)]
     return [l for l in candidatas if parece_dato(l)]
+ 
+ 
+CLAVE_VALOR_REGEX = re.compile(rf"^(?P<nombre>.*?\S)\s*(?:{RELLENO_REGEX}\s*:|\s:|{RELLENO_REGEX})\s*(?P<resto>\S.*)$")
+ 
+ 
+def normalizar_linea(linea):
+    """Deja una linea en la forma 'Nombre valor unidad rango' para que se lea igual que las demas.
+ 
+    'Hemoglobina..........: 12.4 g/dL ( 12-14 )' -> 'Hemoglobina 12.4 g/dL ( 12-14 )'
+    'pH...................: 5.0'                  -> 'pH 5.0 -'          (sin unidad: se marca con '-')
+    'Leucocitos...........: 1-3'                  -> 'Leucocitos 1-3 x campo'
+    '+ GGT' / '- RDW' (marca de alto o bajo antes del nombre) -> 'GGT' / 'RDW'
+    """
+    linea = re.sub(r"^[+\-]\s+(?=[A-Za-zÁ-ú])", "", linea.strip())
+    solo = re.fullmatch(rf"(?P<nombre>[A-Za-zÁ-ú][A-Za-zÁ-ú#%/()\-]*(?:\s[A-Za-zÁ-ú#%/()\-]+){{0,3}})\s+(?P<n>{NUMERO_REGEX})", linea)
+    if solo and not RUIDO_REGEX.match(linea):
+        return f'{solo["nombre"]} {solo["n"]} -'  # "FRI 0.39": nombre y numero, sin unidad ni rango
+    m = CLAVE_VALOR_REGEX.match(linea)
+    if not m:
+        return linea
+    nombre, resto = m["nombre"], m["resto"].strip()
+    if nombre.endswith(":") or nombre.startswith("("):
+        return linea  # es una banda de referencia ("Deficiencia:......<10", "(Alto:.....160-189)"), no un resultado
+    solo_numero = re.fullmatch(rf"(?P<n>{NUMERO_REGEX})(?P<rango>\s*\(.*\))?", resto)
+    if solo_numero:
+        return f'{nombre} {solo_numero["n"]} -{solo_numero["rango"] or ""}'
+    if re.fullmatch(r"\d+\s*-\s*\d+", resto):
+        return f"{nombre} {resto} x campo"
+    return f"{nombre} {resto}"
  
  
 def leer_documento(lineas):
@@ -362,8 +450,15 @@ def leer_documento(lineas):
     sin_leer: lineas que parecen datos pero no se pudieron leer: [{"despues_de": prueba, "linea": texto}].
     """
     filas, sin_leer = [], []
-    for b in partir_en_bloques(lineas):
+    for b in partir_en_bloques([normalizar_linea(l) for l in lineas]):
         fila = fila_de_texto(b) if b["tipo"] == "texto" else fila_numerica(b)
+        if b["tipo"] == "numero" and fila["unidad"] and UNIDAD_DE_EDAD_REGEX.fullmatch(fila["unidad"]):
+            continue  # banda por edad ("4 a 6 AÑOS"), no es un resultado
+        if b["tipo"] == "numero" and b["inicio"]["unidad"] == "-" and re.fullmatch(NUMERO_REGEX, (b["inicio"]["resto"] or "").strip()):
+            # "MUJER 35 - 105" (valor, "-" y un solo numero mas): rango por sexo o edad, no un resultado. Se avisa como linea sin leer de la prueba anterior.
+            if filas:
+                sin_leer.append({"despues_de": filas[-1]["analito"], "linea": b["inicio"].string.rsplit(" -", 1)[0] + " - " + b["inicio"]["resto"]})
+            continue
         filas.append(fila)
         sin_leer += [{"despues_de": fila["analito"], "linea": l} for l in lineas_sin_leer(b, fila)]
     return filas, sin_leer
@@ -371,15 +466,16 @@ def leer_documento(lineas):
  
 # ================================================================== 4. catalogo de pruebas
 def normalizar_nombre(nombre):
-    """Nombre comparable: MAYUSCULAS, sin tildes ni signos. 'Glóbulos Blancos' -> 'GLOBULOS BLANCOS'."""
+    """Nombre comparable: MAYUSCULAS, sin tildes, puntos ni signos. 'Glóbulos Blancos' -> 'GLOBULOS BLANCOS'."""
     t = unicodedata.normalize("NFD", (nombre or "").upper())
     t = "".join(c for c in t if unicodedata.category(c) != "Mn")
+    t = t.replace(".", "")  # S.G.O.T. = SGOT, L.H = LH: un punto nunca separa palabras
     return re.sub(r"[^A-Z0-9]+", " ", t).strip()
  
  
 def normalizar_unidad(unidad):
     """Unidad comparable: minusculas, sin espacios, µ -> u y sinonimos unificados ('Thousand/uL' -> '10^3/ul')."""
-    u = (unidad or "").lower().replace("µ", "u").replace("μ", "u").replace("²", "2").replace(",", ".")
+    u = (unidad or "").lower().replace("µ", "u").replace("μ", "u").replace("²", "2").replace("³", "3").replace(",", ".")
     u = re.sub(r"\s+", "", u)
     return UNIDADES_EQUIVALENTES.get(u, u)
  
@@ -431,16 +527,27 @@ def buscar_prueba(nombre, unidad, es_texto, catalogo):
             return p["unidad_norm"] == "" or p["acepta_texto"]
         return p["unidad_norm"] == unidad_n or unidad_n in p["conversiones"]
  
-    candidatas = [p for p in catalogo if nombre_n in p["nombres"]]
-    for p in candidatas:  # primero la unidad estandar, luego una unidad convertible
-        if acepta(p) and (es_texto or p["unidad_norm"] == unidad_n):
-            return p, 1.0, None
-    for p in candidatas:
-        if acepta(p):
-            return p, (1.0 if es_texto else p["conversiones"][unidad_n]), None
+    # "LEUCOCITOS (WBC)" se busca como esta, luego "LEUCOCITOS" y luego "WBC": no hace falta un alias por cada forma
+    variantes = [nombre_n]
+    entre_parentesis = re.match(r"^(.*?)\s*\((.+?)\)\s*$", nombre or "")
+    if entre_parentesis:
+        variantes += [normalizar_nombre(entre_parentesis[1]), normalizar_nombre(entre_parentesis[2])]
+    variantes += [v.replace(" ", "") for v in variantes]  # "G G T" = "GGT"
+    variantes = [v for i, v in enumerate(variantes) if v and v not in variantes[:i]]
  
-    if candidatas:  # el nombre existe pero la unidad no encaja
-        return None, 1.0, f"{candidatas[0]['prueba']} (unidad distinta)"
+    primera_con_nombre = None
+    for variante in variantes:
+        candidatas = [p for p in catalogo if variante in p["nombres"]]
+        primera_con_nombre = primera_con_nombre or (candidatas[0] if candidatas else None)
+        for p in candidatas:  # primero la unidad estandar, luego una unidad convertible
+            if acepta(p) and (es_texto or p["unidad_norm"] == unidad_n):
+                return p, 1.0, None
+        for p in candidatas:
+            if acepta(p):
+                return p, (1.0 if es_texto else p["conversiones"][unidad_n]), None
+ 
+    if primera_con_nombre:  # el nombre existe pero la unidad no encaja
+        return None, 1.0, f"{primera_con_nombre['prueba']} (unidad distinta)"
  
     mejor, mejor_puntaje = None, PARECIDO_MINIMO  # nombre desconocido: sugerir el mas parecido
     for p in catalogo:
@@ -460,6 +567,13 @@ def redondear(valor, factor):
     return round(valor * factor, 3)
  
  
+def parece_unidad(unidad, unidades_conocidas):
+    """True si el texto es una unidad de medida de verdad: lleva %, '/' o '^' (g/dL, 10^3/uL, %),
+    o es una unidad que ya usa el catalogo (fL, pg...). Asi 'PUNTA' o 'C.C.' de una direccion no cuentan."""
+    u = normalizar_unidad(unidad)
+    return bool(u) and (bool(re.search(r"[%/^]", u)) or u in unidades_conocidas)
+ 
+ 
 def armar_pruebas(documentos, catalogo):
     """Junta los resultados de todos los documentos en una lista de pruebas (ver crear_excel).
  
@@ -467,13 +581,15 @@ def armar_pruebas(documentos, catalogo):
     Devuelve (pruebas, sin_reconocer):
       pruebas       una entrada por prueba, con sus valores por mes (clave: primer dia del mes); en el orden del catalogo
                     (las pruebas que no estan en el catalogo van al final).
-      sin_reconocer pruebas que no estan en el catalogo: [{"nombre", "unidad", "sugerencia", "en_excel"}].
-                    Una prueba desconocida entra al Excel con su nombre original solo si trae rango
-                    (o es de texto); sin rango no se puede confirmar que sea un resultado real.
+      sin_reconocer pruebas que no estan en el catalogo: [{"nombre", "unidad", "sugerencia", "en_excel", "archivos"}].
+                    Una prueba desconocida entra al Excel con su nombre original si trae rango, una
+                    unidad de medida (%, g/dL, 10^3/uL...), no trae unidad o es de texto. Solo se deja
+                    fuera si su "unidad" no parece una unidad ('PUNTA', 'y': texto de un encabezado).
  
     Los documentos se recorren de el mas antiguo al mas reciente, asi el rango final es el del mas reciente.
     """
     orden_catalogo = {p["prueba"]: i for i, p in enumerate(catalogo)}
+    unidades_conocidas = {p["unidad_norm"] for p in catalogo} | {u for p in catalogo for u in p["conversiones"]}
     acumulado, sin_reconocer = {}, {}
  
     for fecha, filas in sorted(documentos, key=lambda d: d[0]):
@@ -492,10 +608,13 @@ def armar_pruebas(documentos, catalogo):
             if p:
                 prueba, unidad, orden = p["prueba"], p["unidad"], orden_catalogo[p["prueba"]]
             else:
-                en_excel = es_texto or tiene_rango
+                en_excel = es_texto or tiene_rango or not f["unidad"] or parece_unidad(f["unidad"], unidades_conocidas)
                 clave = (normalizar_nombre(f["analito"]), normalizar_unidad(f["unidad"]))
-                sin_reconocer.setdefault(clave, {"nombre": f["analito"], "unidad": f["unidad"] or "",
-                                                 "sugerencia": sugerencia, "en_excel": en_excel})
+                entrada = sin_reconocer.setdefault(clave, {"nombre": f["analito"], "unidad": f["unidad"] or "",
+                                                           "sugerencia": sugerencia, "en_excel": en_excel,
+                                                           "archivos": []})
+                if f.get("archivo") and f["archivo"] not in entrada["archivos"]:
+                    entrada["archivos"].append(f["archivo"])
                 if not en_excel:
                     continue
                 prueba, unidad, orden = f["analito"], f["unidad"] or "", 10_000 + len(acumulado)
@@ -507,7 +626,8 @@ def armar_pruebas(documentos, catalogo):
             if es_texto:  # Positivo / Negativo claros; lo demas tal como lo imprimio el laboratorio
                 fila["valores"][mes] = f["resultado"] or f["valor_texto"].capitalize()
             else:
-                fila["valores"][mes] = redondear(f["valor"], factor)
+                valor = redondear(f["valor"], factor)
+                fila["valores"][mes] = f'{f["op"]}{valor}' if f.get("op") else valor  # "<10.0" queda como texto
             if tiene_rango:
                 fila["Rango mín"] = redondear(f["ref_min"], factor)
                 fila["Rango máx"] = redondear(f["ref_max"], factor)
@@ -591,10 +711,11 @@ def crear_excel(destino: Path, pruebas: list = None, sin_leer: list = None, sin_
             avisos.column_dimensions[letra].width = ancho
     if sin_reconocer:
         avisos = wb.create_sheet("Sin reconocer")
-        avisos.append(["Nombre en el PDF", "Unidad", "¿Será esta prueba del catálogo?", "¿Está en Resultados?"])
+        avisos.append(["Nombre en el PDF", "Unidad", "¿Será esta prueba del catálogo?", "¿Está en Resultados?", "Documento(s)"])
         for r in sin_reconocer:
-            avisos.append([r["nombre"], r["unidad"], r["sugerencia"], "sí" if r["en_excel"] else "no"])
-        for letra, ancho in zip("ABCD", (38, 12, 38, 20)):
+            avisos.append([r["nombre"], r["unidad"], r["sugerencia"], "sí" if r["en_excel"] else "no",
+                           ", ".join(r.get("archivos", []))])
+        for letra, ancho in zip("ABCDE", (38, 12, 38, 20, 70)):
             avisos.column_dimensions[letra].width = ancho
     for h in wb.worksheets[1:]:
         for celda in h[1]:
@@ -643,7 +764,7 @@ def analizar_usuario(carpeta_persona: Path, solo_primero: bool = None):
         raise ValueError("Esta persona todavía no tiene PDFs para analizar.")
     elegidos = pdfs[:1] if solo_primero else pdfs
  
-    documentos, sin_texto, sin_fecha, sin_leer = [], [], [], []
+    leidos, sin_texto = [], []
     for pdf in elegidos:
         try:
             lineas = leer_lineas(pdf)
@@ -651,18 +772,33 @@ def analizar_usuario(carpeta_persona: Path, solo_primero: bool = None):
             lineas = []
         if len(" ".join(lineas)) < MIN_CARACTERES:
             sin_texto.append(pdf.name)
-            continue
-        fecha = buscar_fecha(lineas)
+        else:
+            leidos.append((pdf, lineas))
+ 
+    # Formato de las fechas ambiguas (01/04/2014): lo que usan los demas documentos de la persona
+    votos = [votos_formato_fecha(lineas) for _, lineas in leidos]
+    carpeta_dia_primero = sum(d for d, _ in votos) > sum(m for _, m in votos)
+ 
+    documentos, sin_fecha, sin_leer = [], [], []
+    for (pdf, lineas), (dia_mes, mes_dia) in zip(leidos, votos):
+        fecha = buscar_fecha(lineas, dia_mes > mes_dia if dia_mes != mes_dia else carpeta_dia_primero)
         if not fecha:
             sin_fecha.append(pdf.name)
             continue
         filas, no_leidas = leer_documento(lineas)
+        for fila in filas:
+            fila["archivo"] = pdf.name  # para decir en que documento estaba cada prueba
         documentos.append((fecha, filas))
         sin_leer += [{"archivo": pdf.name, **n} for n in no_leidas]
         if no_leidas:
             print(f"[analizar_resultado] {pdf.name}: {len(no_leidas)} linea(s) sin leer")
             for n in no_leidas:
-                print(f"    despues de {n['despues_de']!r}: {n['linea']}")
+                print(f"    No se agrego al Excel: {n['linea']!r} (debajo de {n['despues_de']!r})")
+ 
+    for nombre in sin_texto:
+        print(f"[analizar_resultado] NO ANALIZADO {nombre}: sin texto (escaneado, danado o protegido)")
+    for nombre in sin_fecha:
+        print(f"[analizar_resultado] NO ANALIZADO {nombre}: no se encontro la fecha de la muestra")
  
     pruebas, sin_reconocer = armar_pruebas(documentos, cargar_catalogo())
     excel = crear_excel(carpeta_persona / "excel" / "resultados.xlsx", pruebas, sin_leer, sin_reconocer)
@@ -677,4 +813,45 @@ def analizar_usuario(carpeta_persona: Path, solo_primero: bool = None):
         "sin_reconocer": sin_reconocer,
         "sin_leer": sin_leer,
     }
+ 
+ 
+def describir_linea_sin_leer(linea: str) -> str:
+    """Dice que parece ser una linea que no se pudo leer: un rango de referencia o un resultado."""
+    if INTERVALO_REGEX.search(linea) or LIMITE_REGEX.search(linea):
+        return "parece un rango de referencia"
+    return "parece un resultado o una nota con numeros"
+ 
+ 
+def avisos_de(resultado: dict) -> list:
+    """Junta todo lo que pudo faltar en el analisis, para mostrarlo en la pagina web.
+ 
+    Devuelve una lista de grupos: [{"titulo": texto, "detalle": [texto, ...]}]. Vacia si todo se leyo bien.
+    Los textos son planos (sin HTML): la plantilla se encarga de escaparlos.
+    """
+    grupos = []
+    if resultado.get("sin_texto"):
+        grupos.append({"titulo": "PDFs sin texto (escaneados?). No se analizaron:",
+                       "detalle": list(resultado["sin_texto"])})
+    if resultado.get("sin_fecha"):
+        grupos.append({"titulo": "PDFs donde no se encontro la fecha de la muestra. No se analizaron:",
+                       "detalle": list(resultado["sin_fecha"])})
+    por_archivo = {}
+    for n in resultado.get("sin_leer", []):
+        por_archivo.setdefault(n["archivo"], []).append(
+            f"No se agregó al Excel «{n['linea']}» ({describir_linea_sin_leer(n['linea'])}, estaba debajo de «{n['despues_de']}»)")
+    if por_archivo:
+        detalle = [f"{archivo}: {linea}" for archivo, lineas in por_archivo.items() for linea in lineas]
+        grupos.append({"titulo": "Lineas con datos que no se agregaron al Excel:", "detalle": detalle})
+    if resultado.get("sin_reconocer"):
+        texto = lambda r: (f"{r['nombre']} ({r['unidad'] or 'sin unidad'})"
+                           + (f" - en: {', '.join(r['archivos'])}" if r.get("archivos") else ""))
+        en_excel = [texto(r) for r in resultado["sin_reconocer"] if r.get("en_excel")]
+        fuera = [texto(r) for r in resultado["sin_reconocer"] if not r.get("en_excel")]
+        if en_excel:
+            grupos.append({"titulo": "Pruebas que no estan en el catalogo (entraron al Excel con su nombre original):",
+                           "detalle": en_excel})
+        if fuera:
+            grupos.append({"titulo": "Lineas con un numero y una 'unidad' que no parece unidad (no entraron al Excel; seguro texto del encabezado):",
+                           "detalle": fuera})
+    return grupos
  

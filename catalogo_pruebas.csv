@@ -8,8 +8,8 @@ Hemoglobina corpuscular media (HCM),pg,Hemoglobina corpuscular media|HCM|MCH|Mea
 Concentración de hemoglobina corpuscular media (CHCM),g/dL,CHCM|MCHC|Concentración de hemoglobina corpuscular media|Mean corpuscular hemoglobin concentration,g/L*0.1,,
 RDW,%,RDW|RDW CV|RDWCV|Ancho de distribución eritrocitaria|ADE,,,
 Bandas,%,En Banda|Bandas|Band neutrophils|Bands,,,
-Plaquetas,10^3/uL,Plaquetas|Recuento de plaquetas|Platelet count|Platelets|PLT|PLQ,cells/uL*0.001|plat/mm3*0.001,,
-Volumen plaquetario medio (VPM),fL,Volumen plaquetario medio|VPM|MPV|Mean platelet volume|VMR,,,
+Plaquetas,10^3/uL,Plaquetas|Recuento de plaquetas|Platelet count|Platelets|PLT|PLQ,cells/uL*0.001|plat/mm3*1,,
+Volumen plaquetario medio (VPM),fL,Volumen plaquetario medio|VPM|MPV|Mean platelet volume,,,
 Neutrófilos,10^3/uL,Neutrófilos|Neutrófilos absolutos|Absolute Neutrophils|Neutrophils absolute|Neutrophils abs|NEU|NEUTRO,cells/uL*0.001,,
 Neutrófilos (%),%,Neutrófilos|Neutrófilos porcentaje|Neutrophils|Neutrophils percent|NEU|NEUTRO,,,
 Linfocitos,10^3/uL,Linfocitos|Linfocitos absolutos|Absolute Lymphocytes|Lymphocytes absolute|Lymphocytes abs|LIN|LYMPHOS|LINFO,cells/uL*0.001,,
@@ -113,5 +113,6 @@ Eritroblastos (/100 leucocitos),/100 LEU,Eritroblastos|ERBL|NRBC|Nucleated red b
 Eritroblastos,10^3/uL,Eritroblastos absolutos|ERBL|NRBC,,,
 Estradiol,pg/mL,Estradiol|Estradiol E2|E2|Estradiol (E2),pmol/L*0.2724,,
 Progesterona,ng/mL,Progesterona|Progesterone,,,
-Índice de fracción de reticulocitos inmaduros (FRI),,FRI|IRF|Fracción de reticulocitos inmaduros|Immature reticulocyte fraction,,,
+Fracción de reticulocitos inmaduros (FRI),,FRI|IRF|Fracción de reticulocitos inmaduros|Immature reticulocyte fraction,,,
+Volumen medio reticulocitario (VMR),fL,VMR|MRV|Mean reticulocyte volume|Volumen reticulocitario medio,,,
  

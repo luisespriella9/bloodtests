@@ -140,12 +140,12 @@ UNIDAD_DE_EDAD_REGEX = re.compile(r"(?:a[ñn]os?|meses|semanas?|d[ií]as?|years?
  
 # ------------------------------------------------------------------ patrones de fecha
 # UNA sola regex para fechas en cualquier idioma:
-#   2026-12-16  |  12/11/25  |  27/08/2023  |  Aug 27, 2023  |  27 de agosto de 2023  |  21-Nov-2014
+#   2026-12-16  |  12/11/25  |  27/08/2023  |  Aug 27, 2023  |  27 de agosto de 2023  |  21-Nov-2014  |  11/May/2015
 FECHA_REGEX = re.compile(
     r"(?P<y1>\d{4})-(?P<m1>\d{1,2})-(?P<d1>\d{1,2})"
     r"|(?P<a>\d{1,2})/(?P<b>\d{1,2})/(?P<y2>\d{4}|\d{2})\b"
     r"|(?P<mes3>[A-Za-zÁ-ú]{3,})\.?\s+(?P<d3>\d{1,2})(?:st|nd|rd|th)?,?\s+(?P<y3>\d{4})"
-    r"|(?P<d4>\d{1,2})[\s\-]+(?:de\s+)?(?P<mes4>[A-Za-zÁ-ú]{3,})\.?[\s\-]+(?:de\s+)?(?P<y4>\d{4})"
+    r"|(?P<d4>\d{1,2})[\s\-/]+(?:de\s+)?(?P<mes4>[A-Za-zÁ-ú]{3,})\.?[\s\-/]+(?:de\s+)?(?P<y4>\d{4})"
 )
 # Hora: "07:52", "3:05am", "4:17pm"
 HORA_REGEX = re.compile(r"(\d{1,2}):(\d{2})\s*([ap]m)?", re.I)
@@ -294,6 +294,7 @@ def leer_referencia(texto, entre_parentesis=False):
     if entre_parentesis:
         texto = re.sub(RELLENO_REGEX, " ", texto).lstrip("( ")
     texto = PREFIJO_REF_REGEX.sub("", texto)
+    texto = re.sub(r"^[A-Za-z*↑↓]{1,3}\s+(?=\d)", "", texto)  # marca suelta antes del rango ("H 4.8 - 10.8", "lk 4.8 - 10.8")
     m = INTERVALO_REGEX.match(texto)
     if m:
         return a_numero(m["min"]), a_numero(m["max"])
@@ -429,6 +430,11 @@ def normalizar_linea(linea):
     solo = re.fullmatch(rf"(?P<nombre>[A-Za-zÁ-ú][A-Za-zÁ-ú#%/()\-]*(?:\s[A-Za-zÁ-ú#%/()\-]+){{0,3}})\s+(?P<n>{NUMERO_REGEX})", linea)
     if solo and not RUIDO_REGEX.match(linea):
         return f'{solo["nombre"]} {solo["n"]} -'  # "FRI 0.39": nombre y numero, sin unidad ni rango
+    sin_unidad = re.fullmatch(
+        rf"(?P<nombre>[A-Za-zÁ-ú][A-Za-zÁ-ú#%/()\-]*(?:\s[A-Za-zÁ-ú#%/()\-]+){{0,3}})\s+(?P<n>{NUMERO_REGEX})\s+"
+        rf"(?P<rango>{NUMERO_REGEX}\s*-\s*{NUMERO_REGEX})", linea)
+    if sin_unidad:
+        return f'{sin_unidad["nombre"]} {sin_unidad["n"]} - {sin_unidad["rango"]}'  # "FRI 0.39 0.29 - 0.53": resultado y rango, sin unidad
     m = CLAVE_VALOR_REGEX.match(linea)
     if not m:
         return linea
